@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "./icons";
 
 export const MOTION_DURATION_MS = {
   "game-inserted": 1500,
@@ -14,8 +15,9 @@ export const MOTION_DURATION_MS = {
 } as const;
 
 export type MotionName = keyof typeof MOTION_DURATION_MS;
-type Cue = { name: MotionName; id: number; label?: string };
-type CueOptions = { label?: string; holdMs?: number };
+type Cue = { name: MotionName; id: number; label?: string; compact?: boolean };
+/** `compact` shows a small badge in the corner instead of the full-screen art, so it never covers the running game. */
+type CueOptions = { label?: string; holdMs?: number; compact?: boolean };
 
 /**
  * Run a one-shot decorative cue without delaying the action it celebrates. `holdMs` keeps a short
@@ -25,10 +27,10 @@ export function useMotionCue() {
   const [cue, setCue] = useState<Cue | null>(null);
   const nextId = useRef(0);
   const timer = useRef<number | null>(null);
-  const play = useCallback((name: MotionName, { label, holdMs = 0 }: CueOptions = {}) => {
+  const play = useCallback((name: MotionName, { label, holdMs = 0, compact }: CueOptions = {}) => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     const id = ++nextId.current;
-    setCue({ name, id, label });
+    setCue({ name, id, label, compact });
     timer.current = window.setTimeout(() => {
       setCue((current) => (current?.id === id ? null : current));
       timer.current = null;
@@ -58,6 +60,14 @@ export function MotionArt({ name, reduceMotion, className = "", onReady }: {
 }
 
 export function MotionCue({ cue, reduceMotion }: { cue: Cue | null; reduceMotion: boolean }) {
+  if (cue?.compact) {
+    return (
+      <div key={cue.id} className="lcd-badge" aria-hidden="true">
+        <Icon name="check" size={12} />
+        <span className="px">{cue.label}</span>
+      </div>
+    );
+  }
   return cue ? (
     <div className="motion-cue" aria-hidden="true">
       <MotionArt key={cue.id} name={cue.name} reduceMotion={reduceMotion} />

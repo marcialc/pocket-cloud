@@ -58,7 +58,7 @@ h1, h2, h3, p { margin: 0; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 /* Moving around with a controller (padNav.ts): always show where the focus is. */
 [data-input="pad"] :focus { outline: 3px solid var(--accent); outline-offset: 3px; }
-[data-input="pad"] .side-panel:focus { outline: none; }
+[data-input="pad"] :is(.side-panel, .dialog, .sheet):focus { outline: none; }
 
 .px { font-family: var(--pixel); font-weight: 400; line-height: 1.5; letter-spacing: 0.02em; }
 .sr-only {
@@ -157,11 +157,16 @@ h1, h2, h3, p { margin: 0; }
   z-index: 30; max-width: 260px; width: max-content; padding: 6px 9px; border-radius: 6px;
   background: var(--ink); color: var(--paper);
   font: 500 12px/1.4 var(--sans); letter-spacing: 0; text-align: left; white-space: normal;
-  opacity: 0; pointer-events: none; transition: opacity 120ms steps(2);
+  display: none; pointer-events: none;
 }
 .tip.tip-below::after { bottom: auto; top: calc(100% + 10px); left: auto; right: 0; transform: none; }
-.tip:hover::after, .tip:focus-visible::after { opacity: 1; }
-@media (hover: none) { .tip::after { display: none; } }
+/* Hidden boxes still take layout width, so they only exist while shown. */
+.tip:hover::after, .tip:focus-visible::after { display: block; animation: fade-in 120ms steps(2); }
+/* The last button in a row is near the edge: grow its tooltip leftwards so it stays on screen. */
+.game-card-tools .tip:last-child::after, .save-row-main .tip:last-child::after, .toolbar .tip:last-child::after {
+  left: auto; right: 0; transform: none;
+}
+@media (hover: none) { .tip:hover::after, .tip:focus-visible::after { display: none; } }
 
 /* ---------- Form controls ---------- */
 .field {
@@ -261,13 +266,30 @@ kbd.empty { color: var(--ink-2); }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } }
 @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
 
+/* Reduced motion: nothing moves or slides, but things still fade in so they don't just pop. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after {
+    animation: none !important;
+    transition-property: opacity, color, background-color, border-color, outline-color !important;
+  }
+  .backdrop, .dialog, .side-panel, .sheet, .enter, .lcd-badge,
+  .tip:hover::after, .tip:focus-visible::after { animation: fade-in 150ms ease !important; }
+  .backdrop.closing { animation: fade-out 150ms ease forwards !important; }
+  .backdrop.closing :is(.side-panel, .sheet) { transform: none !important; }
 }
 :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
-  animation: none !important; transition: none !important;
+  animation: none !important;
+  transition-property: opacity, color, background-color, border-color, outline-color !important;
 }
+:root[data-motion="reduce"] :is(.backdrop, .dialog, .side-panel, .sheet, .enter, .lcd-badge),
+:root[data-motion="reduce"] .tip:hover::after, :root[data-motion="reduce"] .tip:focus-visible::after {
+  animation: fade-in 150ms ease !important;
+}
+:root[data-motion="reduce"] .backdrop.closing { animation: fade-out 150ms ease forwards !important; }
+:root[data-motion="reduce"] .backdrop.closing :is(.side-panel, .sheet) { transform: none !important; }
 
 /* ---------- Pages ---------- */
 .page {
@@ -346,12 +368,13 @@ kbd.empty { color: var(--ink-2); }
 }
 .slot.over { border-style: solid; border-color: var(--accent-2); background: #c3cfc9; }
 .slot-mouth {
-  display: block; width: min(300px, 80%); height: 16px; margin-bottom: 6px; border-radius: 6px;
+  display: block; width: min(300px, 80%); height: 16px; margin-bottom: 6px; border-radius: 6px; transform-origin: center;
   background: var(--ink); box-shadow: inset 0 4px 6px rgba(0, 0, 0, 0.7), 0 2px 0 var(--shell-hi);
-  transition: height 180ms var(--step), width 180ms var(--step);
+  transition: transform 180ms var(--step);
 }
-.slot.over .slot-mouth { height: 46px; width: min(340px, 90%); background: #1d2a28; }
-.slot.busy .slot-mouth { height: 30px; }
+/* Scaled, not resized: no layout change, and the extra height grows out of the margin so the headline stays clear. */
+.slot.over .slot-mouth { transform: scale(1.13, 2.6); background: #1d2a28; }
+.slot.busy .slot-mouth { transform: scaleY(1.9); }
 .slot-headline { font-size: 13px; color: var(--ink); }
 .insert-side { display: flex; flex-direction: column; justify-content: center; gap: 16px; }
 .insert-side h1 { font-size: 14px; }
@@ -366,7 +389,7 @@ kbd.empty { color: var(--ink-2); }
   box-shadow: inset 0 2px 0 var(--shell-hi), 0 4px 0 var(--shell-deep), 0 12px 22px rgba(0, 0, 0, 0.35);
   transition: transform 90ms steps(2);
 }
-.game-card:hover { transform: translateY(-3px); }
+@media (hover: hover) and (pointer: fine) { .game-card:hover { transform: translateY(-3px); } }
 /* Picked with a controller: the whole card, lifted as on hover. */
 [data-input="pad"] .game-card-play:focus { outline: none; }
 [data-input="pad"] .game-card:has(.game-card-play:focus) { transform: translateY(-3px); outline: 3px solid var(--accent); outline-offset: 3px; }
@@ -400,32 +423,41 @@ kbd.empty { color: var(--ink-2); }
 .game-card-foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .game-card-tools { display: flex; gap: 8px; }
 
-/* Favorites turn into shiny cards: a holographic tint and a light sweep across the whole cartridge. */
+/* Favorites turn into shiny cards: a holographic tint and a light sweep across the whole cartridge.
+   Both sit behind the content (z-index 0) so label text keeps full contrast; they only move on hover or pick. */
 .game-card.shiny {
+  isolation: isolate;
   box-shadow: inset 0 2px 0 var(--shell-hi), 0 4px 0 var(--shell-deep), 0 0 0 2px rgba(255, 214, 120, 0.7),
     0 0 22px rgba(255, 200, 90, 0.35), 0 12px 22px rgba(0, 0, 0, 0.35);
 }
 .game-card.shiny::before,
 .game-card.shiny::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  content: ""; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none;
 }
 .game-card.shiny::before {
   background: linear-gradient(125deg, #ff5f6d, #ffc371, #f9f871, #7cffcb, #6ec3ff, #b98cff, #ff7eb3, #ff5f6d);
-  background-size: 300% 300%; mix-blend-mode: overlay; opacity: 0.5;
-  animation: holo 6s ease-in-out infinite alternate;
+  background-size: 300% 300%; background-position: 30% 30%; mix-blend-mode: overlay; opacity: 0.5;
 }
 .game-card.shiny::after {
   background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.5) 47%, rgba(255, 255, 255, 0.15) 53%, transparent 60%);
-  background-size: 250% 100%; background-repeat: no-repeat;
-  animation: sheen 3.2s ease-in-out infinite;
+  background-size: 250% 100%; background-repeat: no-repeat; background-position: -5% 0;
 }
+.game-card.shiny .game-card-play, .game-card.shiny .game-card-foot { position: relative; z-index: 1; }
+/* Hovered cards sit above their neighbours so tooltips aren't covered. */
+.game-card:hover, .game-card:focus-within { z-index: 2; }
+@media (hover: hover) and (pointer: fine) {
+  .game-card.shiny:hover::before { animation: holo 6s ease-in-out infinite alternate; }
+  .game-card.shiny:hover::after { animation: sheen 1.2s ease-in-out; }
+}
+[data-input="pad"] .game-card.shiny:has(.game-card-play:focus)::before { animation: holo 6s ease-in-out infinite alternate; }
+[data-input="pad"] .game-card.shiny:has(.game-card-play:focus)::after { animation: sheen 1.2s ease-in-out; }
 @keyframes holo { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
 /* 100% to -5% is just off the left edge to just off the right edge, for this band and size. */
 @keyframes sheen { from { background-position: 100% 0; } 60%, to { background-position: -5% 0; } }
 
 /* Favorite star, in the top corner of the cartridge beside the grip. */
 .fav-toggle {
-  position: absolute; top: 0; right: 6px; z-index: 1;
+  position: absolute; top: 0; right: 6px; z-index: 2;
   display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 36px;
   border: 0; border-radius: 10px; background: none; color: var(--shell-deep);
 }
@@ -450,6 +482,10 @@ kbd.empty { color: var(--ink-2); }
 .chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-count { font-size: 12px; font-weight: 500; opacity: 0.75; }
 .chip.add { border-style: dashed; }
+/* On light plastic (Controls panel) the dark-page chip colours vanish. */
+.plastic .chip { border-color: var(--shell-deep); color: var(--ink); }
+.plastic .chip:hover { border-color: var(--ink); }
+.plastic .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .group-bar { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .shelf-none { padding: 8px 0; }
 .group-list { max-height: 40dvh; overflow-y: auto; }
@@ -487,8 +523,11 @@ kbd.empty { color: var(--ink-2); }
 /* ---------- Dialogs & panels ---------- */
 .backdrop {
   position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px;
-  background: rgba(22, 19, 28, 0.62);
+  background: rgba(22, 19, 28, 0.62); animation: fade-in 150ms ease-out;
 }
+.backdrop.closing { animation: fade-out 150ms ease-out forwards; pointer-events: none; }
+.backdrop.closing .side-panel { transform: translateX(40px); transition: transform 150ms ease-out; }
+.backdrop.closing .sheet { transform: translateY(40px); transition: transform 150ms ease-out; }
 .dialog {
   width: min(460px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 16px; padding: 26px; border-radius: 20px;
@@ -537,9 +576,12 @@ kbd.empty { color: var(--ink-2); }
 .side-panel {
   width: min(540px, 100vw); height: 100dvh; display: flex; flex-direction: column;
   border-radius: 22px 0 0 22px; box-shadow: inset 2px 0 0 var(--shell-hi), -20px 0 50px rgba(0, 0, 0, 0.5);
-  animation: slide-in 200ms steps(4) both;
+  /* No fill: a filled transform animation makes the panel the containing block for fixed children,
+     which squeezes dialogs nested inside it. */
+  animation: slide-in 200ms steps(4);
 }
 .side-panel:focus { outline: none; }
+.dialog:focus, .sheet:focus { outline: none; }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 24px 32px 12px; }
 .side-head h2 { font-size: 15px; }
 .side-body { flex: 1; overflow-y: auto; padding: 6px 32px 28px; display: flex; flex-direction: column; gap: 20px; }
@@ -726,6 +768,17 @@ kbd.empty { color: var(--ink-2); }
 .lcd-motion-overlay .motion-art, .lcd .motion-cue .motion-art { width: min(280px, 68%); }
 .lcd-motion-overlay .px, .lcd .motion-cue .px { font-size: clamp(9px, 2vw, 13px); }
 .lcd .motion-cue { z-index: 6; }
+/* Small in-game cue (SAVED, RESUMED): a corner badge, so the running game stays visible. */
+.lcd-badge {
+  position: absolute; top: 8px; right: 8px; z-index: 6; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px;
+  background: rgba(22, 19, 28, 0.82); color: var(--lcd-light); line-height: 1;
+  animation: enter 180ms var(--step) both;
+}
+.lcd-badge .px { font-size: 8px; line-height: 1; }
+/* Where the floating game bar sits over the screen, drop to the bottom-right corner. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) { .lcd-badge { top: auto; bottom: 8px; } }
+@media (not (pointer: coarse)) and (min-width: 641px) { .game:fullscreen .lcd-badge { top: auto; bottom: 8px; } }
 .waiting-art { width: min(180px, 70%); flex-shrink: 0; }
 /* The game streamed from the link server, over this device's own (paused) screen. */
 .lcd canvas.link-screen { position: absolute; inset: 0; }
@@ -742,9 +795,11 @@ kbd.empty { color: var(--ink-2); }
 .toolbar {
   display: flex; align-items: center; gap: 8px; padding: 9px 12px 11px; border-radius: 16px;
   box-shadow: inset 0 2px 0 var(--shell-hi), 0 4px 0 var(--shell-deep), 0 12px 24px rgba(0, 0, 0, 0.4);
-  transition: opacity 300ms var(--step);
+  transition: opacity 120ms ease-out;
 }
-.game.idle .toolbar { opacity: 0.22; }
+/* Fading out is slow and stepped; waking is quick. */
+.game-bar, .game-bar-end, .keys-hint { transition: opacity 120ms ease-out; }
+.game.idle .toolbar { opacity: 0.22; transition: opacity 300ms var(--step); }
 .game.idle .game-bar-end, .game.idle .keys-hint { opacity: 0.4; transition: opacity 300ms var(--step); }
 .toolbar:hover, .toolbar:focus-within { opacity: 1 !important; }
 .sep { width: 2px; height: 28px; margin: 0 4px; background: var(--shell-shadow); box-shadow: 1px 0 0 var(--shell-hi); }
@@ -769,7 +824,7 @@ kbd.empty { color: var(--ink-2); }
   .game:fullscreen .game-bar { position: absolute; z-index: 2; top: 12px; left: 50%; transform: translateX(-50%); padding: 0 16px; }
   .game:fullscreen .toolbar-wrap { position: absolute; z-index: 2; bottom: 16px; left: 50%; transform: translateX(-50%); }
   .game.idle:fullscreen .game-bar { opacity: 0; transition: opacity 300ms var(--step); }
-  .game.idle:fullscreen .toolbar { opacity: 0; }
+  .game.idle:fullscreen .toolbar { opacity: 0; transition: opacity 300ms var(--step); }
 }
 
 /* Phone menu sheet */
@@ -777,7 +832,8 @@ kbd.empty { color: var(--ink-2); }
 .sheet {
   width: 100%; max-height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
   padding: 8px 20px max(22px, env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0;
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45); animation: slide-up 200ms steps(4) both;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
+  animation: slide-up 200ms steps(4); /* no fill, as .side-panel */
 }
 .sheet .side-head { padding: 8px 0 0; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }

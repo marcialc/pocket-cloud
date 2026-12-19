@@ -51,6 +51,8 @@ export function CloudPanel({ prefs, onPrefs, onSignedIn, onSignOut, onBeforeRest
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [historyOf, setHistoryOf] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
+  // A failed download or delete, shown in that save's row; role="alert" announces it, so it isn't also in `announce`.
+  const [rowError, setRowError] = useState<{ romHash: string; message: string } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -78,24 +80,26 @@ export function CloudPanel({ prefs, onPrefs, onSignedIn, onSignOut, onBeforeRest
   const nameOf = (s: CloudSaveMeta) => gameName(prefs.shelf, s.romHash) ?? titles[s.romHash] ?? s.gameId;
 
   const download = async (s: CloudSaveMeta) => {
+    setRowError(null);
     try {
       const full = await fetchCloudSave(s.romHash);
-      if (!full) return setAnnounce(`${nameOf(s)} has no cloud save any more.`);
+      if (!full) return setRowError({ romHash: s.romHash, message: `${nameOf(s)} has no cloud save any more.` });
       downloadBytes(full.sram, backupName(s.gameId, "cloud"));
       setAnnounce(`Downloaded a backup of ${nameOf(s)}.`);
     } catch {
-      setAnnounce("Couldn’t reach the cloud to download that save.");
+      setRowError({ romHash: s.romHash, message: "Couldn’t reach the cloud to download that save." });
     }
   };
 
   const remove = async (s: CloudSaveMeta) => {
+    setRowError(null);
     try {
       await deleteCloudSave(s.romHash);
       setConfirmDelete(null);
       setCloud((c) => (c.state === "ready" ? { state: "ready", saves: c.saves.filter((x) => x.romHash !== s.romHash) } : c));
       setAnnounce(`Deleted the cloud save for ${nameOf(s)}.`);
     } catch {
-      setAnnounce("Couldn’t delete that save. Check your connection and try again.");
+      setRowError({ romHash: s.romHash, message: "Couldn’t delete that save. Check your connection and try again." });
     }
   };
 
@@ -257,7 +261,7 @@ export function CloudPanel({ prefs, onPrefs, onSignedIn, onSignOut, onBeforeRest
                           up again the next time you play it here. Download a backup first if you might want it.
                         </p>
                         <div className="row end">
-                          <button id={`keep-${s.romHash}`} type="button" className="btn small" onClick={() => setConfirmDelete(null)}>
+                          <button id={`keep-${s.romHash}`} type="button" className="btn small" onClick={() => (setConfirmDelete(null), setRowError(null))}>
                             Keep it
                           </button>
                           <button type="button" className="btn small primary" onClick={() => void remove(s)}>
@@ -265,6 +269,11 @@ export function CloudPanel({ prefs, onPrefs, onSignedIn, onSignOut, onBeforeRest
                           </button>
                         </div>
                       </div>
+                    )}
+                    {rowError?.romHash === s.romHash && (
+                      <p className="error" role="alert">
+                        {rowError.message}
+                      </p>
                     )}
                   </li>
                 );

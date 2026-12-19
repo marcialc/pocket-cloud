@@ -315,7 +315,7 @@ export function RomPicker({
             <>
               <p className="px slot-headline">{dragging ? "RELEASE TO INSERT" : "DROP A CARTRIDGE HERE"}</p>
               <p className="muted">
-                {dragging ? "Let go and it loads in your browser." : "Drag a .gb or .gbc file onto this page."}
+                {dragging ? "Let go and it loads in your browser." : "Drag a .gb, .gbc or .gba file onto this page."}
               </p>
             </>
           )}
@@ -327,7 +327,7 @@ export function RomPicker({
         </div>
         <div className="insert-side">
           <h1 id="insert-title" className="px">INSERT A CARTRIDGE</h1>
-          <p className="muted">Load a .gb or .gbc dump of a cartridge you own. It opens right here in your browser.</p>
+          <p className="muted">Load a .gb, .gbc or .gba dump of a cartridge you own. It opens right here in your browser.</p>
           <div>
             <button type="button" className="btn primary" disabled={!!busy} onClick={() => input.current?.click()}>
               <Icon name="upload" size={16} /> Choose file

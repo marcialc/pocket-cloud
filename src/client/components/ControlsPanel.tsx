@@ -15,6 +15,7 @@ import {
 import { DEFAULT_KEY_BINDINGS, isBindable, keyLabel, keyMap, rebind, sameBindings, type AllKeyBindings, type KeyBindings } from "../emulator/keyBindings";
 import { Icon, KeyName } from "./icons";
 import { SidePanel } from "./SidePanel";
+import { useExit } from "./useDialog";
 
 type Props = {
   bindings: AllKeyBindings;
@@ -107,6 +108,8 @@ export function ControlsPanel({
   onPadChange: onPadChangeAll,
   onClose,
 }: Props) {
+  const exit = useExit(onClose);
+  const { close } = exit;
   const [picked, setPicked] = useState<ControlsId>(PLAYABLE[0] ?? "gb");
   const controls = platform ? PLATFORMS[platform].controls : picked;
   const buttons = PLATFORMS[controls].buttons;
@@ -213,7 +216,7 @@ export function ControlsPanel({
         return;
       }
       if (!listening) {
-        if (e.type === "keydown" && e.code === "Escape") onClose();
+        if (e.type === "keydown" && e.code === "Escape") close();
         // Let Enter/Space activate the focused control.
         return;
       }
@@ -239,7 +242,7 @@ export function ControlsPanel({
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKey, true);
     };
-  }, [listening, bindings, showPad, onChange, onClose]);
+  }, [listening, bindings, showPad, onChange, close]);
 
   const pick = (button: PadAction) => {
     setNotice(null);
@@ -304,6 +307,7 @@ export function ControlsPanel({
       id="controls-title"
       title="CONTROLS"
       onClose={onClose}
+      exit={exit}
       handleEscape={false}
       footer={
         <>
@@ -320,7 +324,7 @@ export function ControlsPanel({
           >
             Reset to defaults
           </button>
-          <button type="button" className="btn small primary" onClick={onClose}>
+          <button type="button" className="btn small primary" onClick={close}>
             Done
           </button>
         </>

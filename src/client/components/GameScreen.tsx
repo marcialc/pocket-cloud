@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Session } from "../App";
 import type { SaveVersion } from "../../shared/api";
 import { LINK_REQUEST_TIMEOUT_MS, type IncomingLinkRequest, type OutgoingLinkRequest, type PlugResponse } from "../../shared/link";
@@ -48,6 +48,7 @@ import { SaveGallery } from "./SaveGallery";
 import { ScreenSizeSlider } from "./ScreenSizeSlider";
 import { describeStatus, SyncBadge } from "./SyncBadge";
 import { TouchControls } from "./TouchControls";
+import { useDialog, useExit } from "./useDialog";
 
 type Props = {
   session: Session;
@@ -63,6 +64,8 @@ type Props = {
 const DIM_AFTER_MS = 2500;
 /** How long the "saved" cue rests on screen. */
 const SAVE_CUE_HOLD_MS = 1400;
+/** The resume cue is a small badge too, so it never covers the game that just started. */
+const RESUME_CUE = { label: "RESUMED", holdMs: 900, compact: true } as const;
 /** How often the spot to carry on from is snapshotted while playing, in case the tab dies before leaving cleanly. */
 const RESUME_SNAPSHOT_MS = 30_000;
 // iPhone Safari can't make a page element fullscreen, so the button is hidden there.
@@ -191,7 +194,7 @@ export function GameScreen({ session, prefs, onPrefs, signedIn, linkRequests, on
         setStatus(next);
         // The cloud backup that follows is left to the status badge, so it never covers the game.
         if (next.state === "saved-local" || (next.state === "local-only" && previousSaveState === "local-only")) {
-          playMotionCue("saved-on-device", { label: "SAVED", holdMs: SAVE_CUE_HOLD_MS });
+          playMotionCue("saved-on-device", { label: "SAVED", holdMs: SAVE_CUE_HOLD_MS, compact: true });
         }
         previousSaveState = next.state;
       });
@@ -204,7 +207,7 @@ export function GameScreen({ session, prefs, onPrefs, signedIn, linkRequests, on
       setEmulator(emu);
       setSync(saveSync);
       setKeepSpot(() => remember);
-      if (resumed) playMotionCue("resume-game");
+      if (resumed) playMotionCue("resume-game", RESUME_CUE);
     })().catch((err: unknown) => {
       if (disposed) return;
       console.error(err);
@@ -286,21 +289,21 @@ export function GameScreen({ session, prefs, onPrefs, signedIn, linkRequests, on
       ? incoming
       : null;
 
-  // Keyboard input; re-bound whenever the player remaps keys.
-  useEffect(() => (playing ? bindKeyboard(playing, bindings) : undefined), [playing, bindings]);
-  // Game controllers (Gamepad API). They don't reach the game while anything is open over it:
-  // they move around it instead (padNav.ts), or light up the Controls panel's drawing and get remapped.
-  const padInMenus = panel !== null || menu || confirmReset || gallery || openElsewhere || status.state === "conflict" || asked !== null;
+  // Keyboard and game controllers (Gamepad API). Neither reaches the game while anything is open over it:
+  // controllers move around it instead (padNav.ts), or light up the Controls panel's drawing and get remapped.
+  const overGame = panel !== null || menu || confirmReset || gallery || openElsewhere || status.state === "conflict" || asked !== null;
+  // Re-bound whenever the player remaps keys.
+  useEffect(() => (playing && !overGame ? bindKeyboard(playing, bindings) : undefined), [playing, overGame, bindings]);
   useEffect(
-    () => (playing && !padInMenus ? bindGamepads(playing, padBindings) : undefined),
-    [playing, padInMenus, padBindings],
+    () => (playing && !overGame ? bindGamepads(playing, padBindings) : undefined),
+    [playing, overGame, padBindings],
   );
 
   // The controller's menu button opens the menu over the game, and closes it again.
   const onMenuButton = useRef(() => {});
   onMenuButton.current = () => {
     if (menu) return setMenu(false);
-    if (padInMenus) return;
+    if (overGame) return;
     // Show where the focus is straight away, as a controller press in a menu would.
     document.documentElement.dataset.input = "pad";
     setMenu(true);
@@ -452,7 +455,7 @@ export function GameScreen({ session, prefs, onPrefs, signedIn, linkRequests, on
 
   const togglePause = () => {
     setRunning(paused);
-    if (paused) playMotionCue("resume-game");
+    if (paused) playMotionCue("resume-game", RESUME_CUE);
     setAnnounce(paused ? "Resumed" : "Paused");
   };
 
@@ -1011,109 +1014,92 @@ export function GameScreen({ session, prefs, onPrefs, signedIn, linkRequests, on
       <KeysHint platform={session.rom.platform} bindings={bindings} onEdit={() => setPanel("controls")} />
 
       {menu && (
-        <div className="backdrop sheet-backdrop" onClick={() => setMenu(false)}>
-          <div
-            className="sheet plastic"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="menu-title"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.key === "Escape" && setMenu(false)}
-          >
-            <div className="side-head">
-              <h2 id="menu-title" className="px">
-                MENU
-              </h2>
-              <button type="button" className="ibtn" onClick={() => setMenu(false)} aria-label="Close menu">
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-            {confirmReset ? (
-              <ResetConfirm title={title} onCancel={() => setConfirmReset(false)} onReset={doReset} />
-            ) : (
-              <>
-                <div className="tiles">
-                  {tools.map((t, i) => (
-                    <button
-                      key={t.label}
-                      type="button"
-                      className="tile"
-                      // Opens on the first tile that can be used.
-                      autoFocus={i === firstTool}
-                      disabled={t.disabled}
-                      onClick={() => {
-                        t.onClick();
-                        if (t.label !== "Reset") setMenu(false);
-                      }}
-                    >
-                      <Icon name={t.icon} size={22} /> {t.label}
-                    </button>
-                  ))}
-                  <button type="button" className="tile" autoFocus={firstTool < 0} onClick={() => onPrefs({ muted: !prefs.muted })}>
-                    <Icon name={muted ? "soundOff" : "soundOn"} size={22} /> {prefs.muted ? "Unmute" : "Mute"}
+        <MenuSheet onClose={() => setMenu(false)}>
+          {confirmReset ? (
+            <ResetConfirm title={title} onCancel={() => setConfirmReset(false)} onReset={doReset} />
+          ) : (
+            <>
+              <div className="tiles">
+                {tools.map((t, i) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    className="tile"
+                    // Opens on the first tile that can be used.
+                    autoFocus={i === firstTool}
+                    disabled={t.disabled}
+                    onClick={() => {
+                      t.onClick();
+                      if (t.label !== "Reset") setMenu(false);
+                    }}
+                  >
+                    <Icon name={t.icon} size={22} /> {t.label}
                   </button>
-                  {CAN_FULLSCREEN && (
-                    <button type="button" className="tile" onClick={toggleFullscreen}>
-                      <Icon name="fullscreen" size={22} /> Fullscreen
-                    </button>
-                  )}
+                ))}
+                <button type="button" className="tile" autoFocus={firstTool < 0} onClick={() => onPrefs({ muted: !prefs.muted })}>
+                  <Icon name={muted ? "soundOff" : "soundOn"} size={22} /> {prefs.muted ? "Unmute" : "Mute"}
+                </button>
+                {CAN_FULLSCREEN && (
+                  <button type="button" className="tile" onClick={toggleFullscreen}>
+                    <Icon name="fullscreen" size={22} /> Fullscreen
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="tile"
+                  disabled={!sync}
+                  onClick={() => (setMenu(false), setGallery(true))}
+                >
+                  <Icon name="clock" size={22} /> Previous saves
+                </button>
+                {canLink && (
                   <button
                     type="button"
                     className="tile"
-                    disabled={!sync}
-                    onClick={() => (setMenu(false), setGallery(true))}
+                    disabled={link?.phase === "plugging" || link?.phase === "unplugging"}
+                    onClick={() => (setMenu(false), link ? void unplugLink() : setPanel("link"))}
                   >
-                    <Icon name="clock" size={22} /> Previous saves
+                    <Icon name="link" size={22} /> {link?.phase === "linked" ? "Unplug" : link ? "Stop waiting" : "Link cable"}
                   </button>
-                  {canLink && (
-                    <button
-                      type="button"
-                      className="tile"
-                      disabled={link?.phase === "plugging" || link?.phase === "unplugging"}
-                      onClick={() => (setMenu(false), link ? void unplugLink() : setPanel("link"))}
-                    >
-                      <Icon name="link" size={22} /> {link?.phase === "linked" ? "Unplug" : link ? "Stop waiting" : "Link cable"}
-                    </button>
-                  )}
-                  <button type="button" className="tile" onClick={() => (setMenu(false), setPanel("controls"))}>
-                    <Icon name="gamepad" size={24} /> Controls
+                )}
+                <button type="button" className="tile" onClick={() => (setMenu(false), setPanel("controls"))}>
+                  <Icon name="gamepad" size={24} /> Controls
+                </button>
+                {signedIn && (
+                  <button type="button" className="tile" onClick={() => (setMenu(false), setPanel("friends"))}>
+                    <Icon name="trophy" size={22} /> Leaderboard
                   </button>
-                  {signedIn && (
-                    <button type="button" className="tile" onClick={() => (setMenu(false), setPanel("friends"))}>
-                      <Icon name="trophy" size={22} /> Leaderboard
-                    </button>
-                  )}
-                  <button type="button" className="tile" onClick={() => (setMenu(false), setPanel("account"))}>
-                    <Icon name="user" size={22} /> Account
-                  </button>
-                  <button type="button" className="tile" onClick={onEject}>
-                    <Icon name="eject" size={22} /> Games
-                  </button>
+                )}
+                <button type="button" className="tile" onClick={() => (setMenu(false), setPanel("account"))}>
+                  <Icon name="user" size={22} /> Account
+                </button>
+                <button type="button" className="tile" onClick={onEject}>
+                  <Icon name="eject" size={22} /> Games
+                </button>
+              </div>
+              <div className="sheet-rows">
+                <div className="sheet-row">
+                  <label htmlFor="menu-volume">Volume</label>
+                  <VolumeSlider prefs={prefs} onPrefs={onPrefs} id="menu-volume" />
                 </div>
-                <div className="sheet-rows">
-                  <div className="sheet-row">
-                    <label htmlFor="menu-volume">Volume</label>
-                    <VolumeSlider prefs={prefs} onPrefs={onPrefs} id="menu-volume" />
-                  </div>
-                  <div className="sheet-row">
-                    <label htmlFor="menu-screen-size">Screen size</label>
-                    <ScreenSizeSlider prefs={prefs} onPrefs={onPrefs} id="menu-screen-size" />
-                  </div>
-                  <label className="sheet-row">
-                    Vibrate on press
-                    <input
-                      className="switch"
-                      type="checkbox"
-                      role="switch"
-                      checked={prefs.haptics}
-                      onChange={(e) => onPrefs({ haptics: e.target.checked })}
-                    />
-                  </label>
+                <div className="sheet-row">
+                  <label htmlFor="menu-screen-size">Screen size</label>
+                  <ScreenSizeSlider prefs={prefs} onPrefs={onPrefs} id="menu-screen-size" />
                 </div>
-              </>
-            )}
-          </div>
-        </div>
+                <label className="sheet-row">
+                  Vibrate on press
+                  <input
+                    className="switch"
+                    type="checkbox"
+                    role="switch"
+                    checked={prefs.haptics}
+                    onChange={(e) => onPrefs({ haptics: e.target.checked })}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+        </MenuSheet>
       )}
 
       {panel === "controls" && (
@@ -1259,6 +1245,50 @@ function VolumeSlider({ prefs, onPrefs, id }: { prefs: Preferences; onPrefs: (pa
   );
 }
 
+/**
+ * The phone menu sheet. It's conditional, so the dialog hooks live here and mount with it. The X,
+ * the backdrop and Escape slide it out; tiles that go elsewhere close it at once (the parent unmounts it).
+ */
+function MenuSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const { closing, close } = useExit(onClose);
+  // Only a press that started on the backdrop closes it, not a drag that ends there.
+  const pressedBackdrop = useRef(false);
+  useDialog(sheet, close);
+  return (
+    <div
+      className={`backdrop sheet-backdrop${closing ? " closing" : ""}`}
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (pressedBackdrop.current && e.target === e.currentTarget) close();
+        pressedBackdrop.current = false;
+      }}
+    >
+      <div
+        ref={sheet}
+        className="sheet plastic"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="menu-title"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="side-head">
+          <h2 id="menu-title" className="px">
+            MENU
+          </h2>
+          <button type="button" className="ibtn" onClick={close} aria-label="Close menu">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function ResetConfirm({
   title,
   onCancel,
@@ -1276,7 +1306,12 @@ function ResetConfirm({
       role="alertdialog"
       aria-labelledby="reset-title"
       aria-describedby="reset-desc"
-      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        // Cancel only the prompt, not the menu or dialog around it.
+        e.stopPropagation();
+        onCancel();
+      }}
     >
       <h2 id="reset-title">Reset {title}?</h2>
       <p id="reset-desc">Progress since your last in-game save will be lost. Your saved game isn’t touched.</p>

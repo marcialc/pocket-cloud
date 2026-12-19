@@ -24,6 +24,9 @@ export function bindKeyboard(emulator: Emulator, bindings: KeyBindings, target: 
     if (!button || e.defaultPrevented || isTextEntry(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
     // Also stops a focused button from being "clicked" by Enter/Space.
     e.preventDefault();
+    // An auto-repeat for a key this binding never saw go down is the tail of a press that began
+    // elsewhere (the Enter that just closed a prompt): it must not press a game button.
+    if (down && e.repeat && !held.has(e.code)) return;
     if (down) {
       held.add(e.code);
       emulator.buttonDown(button);
