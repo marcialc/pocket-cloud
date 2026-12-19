@@ -106,6 +106,16 @@
 				"limit": 10,
 				"period": 60
 			}
+		},
+		{
+			"name": "SOCIAL_LIMITER",
+			"namespace_id": "1003",
+			"simple": { "limit": 300, "period": 60 }
+		},
+		{
+			"name": "PLUG_LIMITER",
+			"namespace_id": "1005",
+			"simple": { "limit": 10, "period": 60 }
 		}
 	],
 	// Cloudflare Access app "Pocket Cloud admin" (Zero Trust) guards /admin* and
@@ -160,6 +170,16 @@
 					"limit": 10,
 					"period": 60
 				}
+			},
+			{
+				"name": "SOCIAL_LIMITER",
+				"namespace_id": "1004",
+				"simple": { "limit": 300, "period": 60 }
+			},
+			{
+				"name": "PLUG_LIMITER",
+				"namespace_id": "1006",
+				"simple": { "limit": 10, "period": 60 }
 			}
 		]
 	}

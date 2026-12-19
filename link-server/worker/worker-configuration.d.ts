@@ -4,6 +4,7 @@
 interface __BaseEnv_Env {
 	ROMS: R2Bucket;
 	IDLE_MS: "600000";
+	MAX_LINK_MS: "14400000";
 	WAIT_MS: "1800000";
 	CHECK_EVERY_MS: "60000";
 	LINK_ROOM: DurableObjectNamespace<import("./index").LinkRoom>;
@@ -20,7 +21,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "IDLE_MS" | "WAIT_MS" | "CHECK_EVERY_MS">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "IDLE_MS" | "MAX_LINK_MS" | "WAIT_MS" | "CHECK_EVERY_MS">> {}
 }
 
 // Begin runtime types

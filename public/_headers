@@ -1,3 +1,9 @@
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
 # License texts have no file extension; serve them as text so they open in the browser.
 /vendor/*/LICENSE
   Content-Type: text/plain; charset=utf-8

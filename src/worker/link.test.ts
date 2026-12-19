@@ -303,15 +303,14 @@ describe("plug guard", () => {
     expect(await (await call(b.cookie, "GET", `/link/${a.code}`)).json()).toMatchObject({ state: "empty", friendPluggedIn: false });
   });
 
-  // Deploy window (see plugRefusal): remove with the allowance.
-  it("lets a plain plug through to a friend with no presence at all, but not an ask", async () => {
+  it("refuses a plug to a friend with no presence", async () => {
     const [a, b] = await friends("Guard no presence");
     await leave(b);
     const ask = await call(a.cookie, "POST", `/link/${b.code}/plug`, { romHash: a.romHash, ask: true });
     expect(await ask.json()).toEqual({ error: "friend_offline" });
     const plug = await call(a.cookie, "POST", `/link/${b.code}/plug`, { romHash: a.romHash });
-    expect(plug.status).toBe(200);
-    expect(await plug.json()).toMatchObject({ state: "waiting", friendPluggedIn: false });
+    expect(plug.status).toBe(409);
+    expect(await plug.json()).toEqual({ error: "friend_offline" });
     // Nobody was asked.
     expect(await beat(a)).toEqual({});
   });
@@ -363,6 +362,33 @@ describe("plug guard", () => {
     // Picked up: linking again needs A back in a game.
     await beat(a, { lobby: true });
     expect(await (await call(b.cookie, "POST", `/link/${a.code}/plug`, { romHash: b.romHash })).json()).toEqual({ error: "friend_not_in_game" });
+  });
+
+  it("refuses a plug while linked with a different friend, and allows it again after unplugging", async () => {
+    const [a, b] = await friends("One link");
+    const c = await player("One link C", 7, "BPGE");
+    await befriend(b, c);
+    await beat(c);
+    await call(b.cookie, "POST", `/link/${c.code}/plug`, { romHash: b.romHash });
+    await call(c.cookie, "POST", `/link/${b.code}/plug`, { romHash: c.romHash });
+    const plug = await call(b.cookie, "POST", `/link/${a.code}/plug`, { romHash: b.romHash });
+    expect(plug.status).toBe(409);
+    expect(await plug.json()).toEqual({ error: "already_linked" });
+    // Same friend again is not "a different friend".
+    await call(b.cookie, "POST", `/link/${c.code}/unplug`);
+    expect((await call(b.cookie, "POST", `/link/${a.code}/plug`, { romHash: b.romHash })).status).toBe(200);
+  });
+
+  it("answers 429 once a player has plugged 10 times in a minute", async () => {
+    const [a, b] = await friends("Plug limit");
+    for (let i = 0; i < 10; i++) {
+      expect((await call(a.cookie, "POST", `/link/${b.code}/plug`, { romHash: a.romHash })).status).not.toBe(429);
+    }
+    const res = await call(a.cookie, "POST", `/link/${b.code}/plug`, { romHash: a.romHash });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "rate_limited", retryAfter: 60 });
+    // Other link calls are not held back by the plug limit.
+    expect((await call(a.cookie, "GET", `/link/${b.code}`)).status).toBe(200);
   });
 
   it("refuses an ask that isn't true or false", async () => {

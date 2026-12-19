@@ -44,10 +44,12 @@
 		}
 	],
 	// A link nobody watches ends after IDLE_MS (saves kept for pickup); a player
-	// waiting for a friend who never plugs in is taken out after WAIT_MS.
+	// waiting for a friend who never plugs in is taken out after WAIT_MS. All
+	// links end after MAX_LINK_MS, even while watched.
 	// Override locally to test, e.g. --var IDLE_MS:20000 --var CHECK_EVERY_MS:5000
 	"vars": {
 		"IDLE_MS": "600000",
+		"MAX_LINK_MS": "14400000",
 		"WAIT_MS": "1800000",
 		"CHECK_EVERY_MS": "60000"
 	},

@@ -152,6 +152,10 @@ export function linkErrorMessage(err: unknown): string {
       return "Your friend’s game can’t link with this one. Linking needs the same game file, or two of Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen.";
     case "friend_not_looking":
       return "Your friend isn’t looking at the game right now.";
+    case "already_linked":
+      return "You’re already linked with another friend.";
+    case "rate_limited":
+      return "Too many link requests. Try again in a minute.";
     case "friend_linked":
       return "Your friend is already on the cable with someone else.";
     case "rom_missing":

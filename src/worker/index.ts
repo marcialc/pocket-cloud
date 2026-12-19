@@ -122,6 +122,10 @@ async function route(request: Request, env: Env, url: URL, ctx: ExecutionContext
       ? json({ error: "key_retired" }, 401)
       : json({ error: "session_invalid" }, 401, { "Set-Cookie": clearSessionCookie(request.url) });
   }
+  if ((social || link) && identity.access.kind === "session") {
+    const { success } = await env.SOCIAL_LIMITER.limit({ key: identity.playerId });
+    if (!success) return json({ error: "rate_limited", retryAfter: 60 }, 429);
+  }
   trackSeen(ctx, env, identity.playerId, identity.access.kind === "session" ? "account" : "anonymous");
   if (roms) {
     // ROMs are stored only for accounts, never for an anonymous key.
@@ -290,9 +294,11 @@ async function parsePut(
   const declared = Number(request.headers.get("Content-Length") ?? 0);
   if (declared > (MAX_SRAM_BYTES + MAX_SCREENSHOT_BYTES) * 2) return { error: "payload_too_large" };
 
+  const bytes = await readLimited(request, (MAX_SRAM_BYTES + MAX_SCREENSHOT_BYTES) * 2);
+  if (!bytes) return { error: "payload_too_large" };
   let body: PutSaveRequest;
   try {
-    body = await request.json();
+    body = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return { error: "invalid_json" };
   }

@@ -6,6 +6,8 @@ interface __BaseEnv_Env {
 	pocket_cloud_roms_preview: R2Bucket;
 	EMAIL: SendEmail;
 	AUTH_LIMITER: RateLimit;
+	SOCIAL_LIMITER: RateLimit;
+	PLUG_LIMITER: RateLimit;
 	SESSION_SECRET: string;
 	ACCESS_TEAM_DOMAIN: string;
 	ACCESS_AUD: string;

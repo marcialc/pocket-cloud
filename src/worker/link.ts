@@ -44,8 +44,7 @@ import { track } from "./stats";
  * the game and not on the cable with someone else, or 409 friend_offline /
  * friend_not_looking / friend_linked. Picking up your save from your last
  * link with them, in this game, is always allowed (and asks nobody).
- * For now (deploy window, see plugRefusal), a plain plug to a friend with
- * no presence at all is also let through.
+ * A player can only be starting or linked with one friend at a time.
  * Unplugging cancels a request still waiting for an answer.
  */
 
@@ -59,6 +58,10 @@ type LinkRoomStatus = {
 };
 
 export async function handleLink(request: Request, env: Env, url: URL, playerId: string, ctx: ExecutionContext): Promise<Response> {
+  if (request.method === "POST" && /^\/api\/link\/[^/]+\/plug$/.test(url.pathname)) {
+    const { success } = await env.PLUG_LIMITER.limit({ key: playerId });
+    if (!success) return json({ error: "rate_limited", retryAfter: 60 }, 429);
+  }
   if (url.pathname === "/api/link") {
     if (request.method !== "GET") return methodNotAllowed();
     const romHash = url.searchParams.get("romHash");
@@ -227,13 +230,13 @@ async function romGame(env: Env, playerId: string, romHash: string): Promise<Lin
  * at the game and not on the cable with anyone else.
  */
 async function plugRefusal(env: Env, link: Fetcher, playerId: string, friendId: string, mine: LinkGame, ask: boolean): Promise<string | null> {
-  const target = await socialStub(env).linkTarget(playerId, friendId);
-  // Deploy window: a browser that loaded the app before presence heartbeats
-  // existed sends none, so its player has no tabs here. A plain plug to them
-  // is let through unchecked, as before the guard. Asks keep the full guard.
-  // Remove once those browsers have reloaded (a few days after the deploy).
-  if (!ask && !target.online) return null;
-  if (ask && !target.online) return "friend_offline";
+  const social = socialStub(env);
+  const [target, own] = await Promise.all([social.linkTarget(playerId, friendId), social.linkTarget(friendId, playerId)]);
+  const ownRooms = await Promise.all(own.otherRooms.map((other) => roomStatus(link, playerId, other)));
+  if (ownRooms.some((room) => (room?.state === "starting" || room?.state === "linked") && room.players?.some((p) => p.playerId === playerId))) {
+    return "already_linked";
+  }
+  if (!target.online) return "friend_offline";
   if (target.games.length === 0) return "friend_not_in_game";
   // Each game open in one of their tabs (usually one), with its code read from their copy.
   const linkable = new Map<string, boolean>();

@@ -659,6 +659,7 @@ struct Viewer {
 	atomic_bool stop;
 	/* Frames the client says it drew; zero from clients that don't say. */
 	atomic_uint drawn;
+	atomic_uint framesSent;
 	/* How long frames take from being sent to being drawn, for the logs. */
 	_Atomic uint32_t sentSeq[SENT_RING];
 	_Atomic uint64_t sentAt[SENT_RING];
@@ -709,7 +710,6 @@ static void* viewerSendThread(void* arg) {
 	uLongf capacity = compressBound((uLong) bytes);
 	uint8_t* packed = malloc(capacity);
 	uint32_t seen = 0;
-	unsigned framesSent = 0;
 	uint8_t sound[AUDIO_RING];
 	size_t soundLength = 0;
 	unsigned soundRate = 0;
@@ -776,7 +776,7 @@ static void* viewerSendThread(void* arg) {
 		}
 
 		unsigned drawn = atomic_load(&viewer->drawn);
-		if (drawn && (int) (framesSent - drawn) >= FRAMES_AHEAD) {
+		if (drawn && (int) (atomic_load(&viewer->framesSent) - drawn) >= FRAMES_AHEAD) {
 			++skippedFrames;
 			continue;
 		}
@@ -790,6 +790,9 @@ static void* viewerSendThread(void* arg) {
 		}
 		uint8_t head[5] = { MSG_FRAME };
 		putU32(head + 1, seen);
+		/* Counted before the send: the client's MSG_DRAWN for this frame can
+		 * arrive before wsSend returns, and is only accepted up to framesSent. */
+		atomic_fetch_add(&viewer->framesSent, 1);
 		if (!wsSend(viewer->conn, head, sizeof(head), packed, packedLength)) {
 			break;
 		}
@@ -801,7 +804,6 @@ static void* viewerSendThread(void* arg) {
 
 		sentBytes += sizeof(head) + packedLength;
 		++sentFrames;
-		++framesSent;
 	}
 	free(current);
 	free(previous);
@@ -817,6 +819,7 @@ static pthread_mutex_t sessionLock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t viewersChanged = PTHREAD_COND_INITIALIZER;
 static enum SessionState sessionState = SESSION_WAITING;
 #define MAX_VIEWERS 16
+#define MAX_VIEWERS_PER_PLAYER 3
 static struct Viewer* viewers[MAX_VIEWERS];
 static int viewerCount;
 static const char* workDir = "/tmp/linkd";
@@ -826,6 +829,11 @@ static char workPaths[PLAYERS][3][4096];
 static bool addViewer(struct Viewer* viewer) {
 	pthread_mutex_lock(&sessionLock);
 	bool ok = sessionState == SESSION_RUNNING && viewerCount < MAX_VIEWERS;
+	int playerViewers = 0;
+	for (int i = 0; i < viewerCount; ++i) {
+		if (viewers[i]->player == viewer->player) ++playerViewers;
+	}
+	if (playerViewers >= MAX_VIEWERS_PER_PLAYER) ok = false;
 	if (ok) {
 		viewers[viewerCount++] = viewer;
 	}
@@ -855,6 +863,7 @@ static void onSocket(struct WsConn* conn, const char* path, void* context) {
 	struct Viewer viewer = { .player = player, .conn = conn };
 	atomic_init(&viewer.stop, false);
 	atomic_init(&viewer.drawn, 0);
+	atomic_init(&viewer.framesSent, 0);
 	if (!addViewer(&viewer)) {
 		return;
 	}
@@ -877,7 +886,9 @@ static void onSocket(struct WsConn* conn, const char* path, void* context) {
 			atomic_store(&player->keys, keys);
 			atomic_fetch_or(&player->tapped, keys);
 		} else if (message[0] == MSG_DRAWN && length == 5) {
-			atomic_fetch_add(&viewer.drawn, 1);
+			unsigned drawn = atomic_load(&viewer.drawn);
+			while (drawn < atomic_load(&viewer.framesSent) &&
+			       !atomic_compare_exchange_weak(&viewer.drawn, &drawn, drawn + 1)) {}
 			uint32_t seq = getU32(message + 1);
 			if (atomic_load(&viewer.sentSeq[seq % SENT_RING]) == seq) {
 				uint64_t wait = nowNs() - atomic_load(&viewer.sentAt[seq % SENT_RING]);

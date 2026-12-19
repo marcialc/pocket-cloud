@@ -16,10 +16,12 @@ FROM debian:trixie-slim
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends zlib1g libpng16-16t64 \
 	&& rm -rf /var/lib/apt/lists/*
+RUN useradd --system --no-create-home --shell /usr/sbin/nologin linkd
 COPY --from=build /work/linkd/linkd /usr/local/bin/linkd
 # The test page; the real client will live in the Pocket Cloud app.
 COPY web /usr/share/linkd/web
 EXPOSE 8080
+USER linkd
 ENTRYPOINT ["linkd"]
 # Session mode: the link room's Durable Object sends the games over HTTP.
 CMD ["--listen", "8080", "--web", "/usr/share/linkd/web"]

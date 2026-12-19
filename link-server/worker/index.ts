@@ -32,8 +32,8 @@ import { DurableObject } from "cloudflare:workers";
  *
  * A link nobody is watching ends by itself after IDLE_MS, keeping both saves
  * for their owners to pick up, and a player left waiting for a friend who
- * never plugs in is taken out after WAIT_MS (both vars in wrangler.jsonc,
- * checked every CHECK_EVERY_MS).
+ * never plugs in is taken out after WAIT_MS. Every link ends after MAX_LINK_MS,
+ * even while watched (vars in wrangler.jsonc, checked every CHECK_EVERY_MS).
  */
 
 const LINKD_PORT = 8080;
@@ -76,6 +76,7 @@ export default {
 
 export class LinkRoom extends DurableObject<Env> {
   private readonly idleMs = Number(this.env.IDLE_MS);
+  private readonly maxLinkMs = Number(this.env.MAX_LINK_MS);
   private readonly waitMs = Number(this.env.WAIT_MS);
   private readonly checkEveryMs = Number(this.env.CHECK_EVERY_MS);
 
@@ -215,7 +216,7 @@ export class LinkRoom extends DurableObject<Env> {
     if (!container) throw new LinkError("no_container");
     const startedAt = Date.now();
     console.log(JSON.stringify({ message: "link container start", room: this.logId(), wasRunning: container.running }));
-    if (!container.running) container.start();
+    if (!container.running) container.start({ enableInternet: false });
     // The alarm keeps this object (and so the container) alive while linked;
     // this is a backstop in case it doesn't.
     await container.setInactivityTimeout(this.idleMs + 2 * this.checkEveryMs);
@@ -337,6 +338,13 @@ export class LinkRoom extends DurableObject<Env> {
       return;
     }
     if (state !== "linked") return;
+
+    const since = (await this.ctx.storage.get<number>("since")) ?? 0;
+    if (Date.now() - since >= this.maxLinkMs) {
+      console.log(JSON.stringify({ message: "link maximum duration reached", room: this.logId() }));
+      await this.endLink();
+      return;
+    }
 
     let watching = 1;
     try {

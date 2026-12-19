@@ -248,6 +248,10 @@ static uint8_t* readBody(int fd, const char* request, const char* extra, size_t 
 		return NULL;
 	}
 	uint8_t* body = malloc(declared ? (size_t) declared : 1);
+	if (!body) {
+		*status = 500;
+		return NULL;
+	}
 	size_t have = extraLength < declared ? extraLength : (size_t) declared;
 	memcpy(body, extra, have);
 	if (!readAll(fd, body + have, (size_t) declared - have)) {

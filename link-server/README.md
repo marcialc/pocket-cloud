@@ -22,7 +22,8 @@ and unplugging (either player, or the idle timeout) brings the save back into
 the local game and the cloud, and the local game carries on from where the
 link left it.
 
-A link nobody watches ends after `IDLE_MS` (saves kept for pickup), a player
+A link nobody watches ends after `IDLE_MS` (saves kept for pickup), any link
+ends after `MAX_LINK_MS` (4 hours) even while watched, a player
 waiting alone is taken out after `WAIT_MS`, and a link that failed (linkd or
 the container died, the start hung) is cleared by the next plug or unplug.
 
