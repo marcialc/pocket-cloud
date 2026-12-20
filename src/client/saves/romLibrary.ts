@@ -5,14 +5,59 @@ import { getRom, listRoms, type RomSummary } from "./localSaves";
 /**
  * The start screen's game list: this browser's ROMs plus, when signed in, the
  * games kept in the account (which a new device downloads on first play).
- * `names` (the shelf's, by ROM hash) replace the cartridge titles.
+ * `names` (the shelf's, by ROM hash) replace the cartridge titles. `played`
+ * (loadPlayed) says when games with no copy here were last played here.
  */
-export type LibraryEntry = RomSummary & { onDevice: boolean; inCloud: boolean };
+export type LibraryEntry = RomSummary & {
+  onDevice: boolean;
+  inCloud: boolean;
+  /** Ever played in this browser; if not, lastPlayedAt is only for ordering. */
+  playedHere: boolean;
+};
 
-export function mergeLibrary(local: RomSummary[], cloud: CloudRomMeta[] | null, names: Record<string, string> = {}): LibraryEntry[] {
+const PLAYED_KEY = "pocket-cloud.played";
+
+/**
+ * When each game was last played in this browser, by ROM hash. Kept apart from the ROMs: with
+ * "Remember this game" off there is no stored copy to keep it with.
+ */
+export function loadPlayed(): Record<string, number> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(PLAYED_KEY) ?? "{}");
+    if (typeof stored !== "object" || stored === null) return {};
+    return Object.fromEntries(Object.entries(stored).filter(([, at]) => Number.isFinite(at)));
+  } catch {
+    return {};
+  }
+}
+
+function savePlayed(played: Record<string, number>): void {
+  try {
+    localStorage.setItem(PLAYED_KEY, JSON.stringify(played));
+  } catch (err) {
+    console.warn("Could not note when this game was played", err);
+  }
+}
+
+export function markPlayed(romHash: string, at = Date.now()): void {
+  savePlayed({ ...loadPlayed(), [romHash]: at });
+}
+
+/** The game is gone from the library. */
+export function forgetPlayed(romHash: string): void {
+  const { [romHash]: _gone, ...rest } = loadPlayed();
+  savePlayed(rest);
+}
+
+export function mergeLibrary(
+  local: RomSummary[],
+  cloud: CloudRomMeta[] | null,
+  names: Record<string, string> = {},
+  played: Record<string, number> = {},
+): LibraryEntry[] {
   const inCloud = new Set(cloud?.map((r) => r.romHash));
   const onDevice = new Set(local.map((r) => r.romHash));
-  const entries: LibraryEntry[] = local.map((r) => ({ ...r, onDevice: true, inCloud: inCloud.has(r.romHash) }));
+  const entries: LibraryEntry[] = local.map((r) => ({ ...r, onDevice: true, inCloud: inCloud.has(r.romHash), playedHere: true }));
   for (const r of cloud ?? []) {
     if (onDevice.has(r.romHash)) continue;
     entries.push({
@@ -21,8 +66,9 @@ export function mergeLibrary(local: RomSummary[], cloud: CloudRomMeta[] | null, 
       title: r.title || r.fileName,
       size: r.size,
       addedAt: r.uploadedAt,
-      // Only for ordering: this device has never played it (the card says so).
-      lastPlayedAt: r.uploadedAt,
+      // Never played here: the upload time, only for ordering (the card says so).
+      lastPlayedAt: played[r.romHash] ?? r.uploadedAt,
+      playedHere: played[r.romHash] !== undefined,
       onDevice: false,
       inCloud: true,
     });

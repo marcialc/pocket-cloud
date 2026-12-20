@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { detectPlatform, isGameBoyGameId } from "../../shared/platforms";
+import { detectPlatform, isGameBoyGameId, platformOfFileName } from "../../shared/platforms";
 import { RomError, defaultPalette, displayName, gameIdFromFileName, inspectRom, readHeader } from "./rom";
 
 /** Builds a synthetic GBA ROM with a valid-looking header (no game content). */
@@ -137,5 +137,15 @@ describe("platforms", () => {
     // A Game Boy title with a colon in it is still a Game Boy title.
     expect(isGameBoyGameId("ZELDA: LINK")).toBe(true);
     expect(isGameBoyGameId("constructor:x")).toBe(true);
+  });
+});
+
+describe("platformOfFileName", () => {
+  it("goes by the extension, in any case", () => {
+    expect(platformOfFileName("Red.gb")).toBe("gb");
+    expect(platformOfFileName("Crystal.GBC")).toBe("gbc");
+    expect(platformOfFileName("Emerald.v1.gba")).toBe("gba");
+    expect(platformOfFileName("game.bin")).toBeNull();
+    expect(platformOfFileName("gba")).toBeNull();
   });
 });

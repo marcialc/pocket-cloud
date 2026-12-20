@@ -128,6 +128,12 @@ function extensionOf(fileName: string): string {
   return dot < 0 ? "" : fileName.slice(dot).toLowerCase();
 }
 
+/** The platform a file name's extension belongs to; null when it doesn't say (".bin"). */
+export function platformOfFileName(fileName: string): PlatformId | null {
+  const ext = extensionOf(fileName);
+  return PLATFORM_IDS.find((p) => PLATFORMS[p].extensions.includes(ext)) ?? null;
+}
+
 function hasBytes(bytes: Uint8Array, offset: number, expected: readonly number[]): boolean {
   return bytes.length >= offset + expected.length && expected.every((b, i) => bytes[offset + i] === b);
 }
@@ -151,8 +157,7 @@ export function detectPlatform(fileName: string, bytes: Uint8Array): PlatformId 
   if (hasText(bytes, 0, "NES\x1a")) return "nes";
   if (hasText(bytes, 0, "LYNX")) return "lynx";
   if (hasText(bytes, 0x100, "SEGA")) return "genesis";
-  const ext = extensionOf(fileName);
-  const byExtension = PLATFORM_IDS.find((p) => PLATFORMS[p].extensions.includes(ext)) ?? null;
+  const byExtension = platformOfFileName(fileName);
   // Master System and Game Gear share a header; its region nibble tells them apart when the extension doesn't.
   if (!byExtension && hasText(bytes, 0x7ff0, "TMR SEGA")) return (bytes[0x7fff]! >> 4) >= 5 ? "gamegear" : "sms";
   return byExtension;

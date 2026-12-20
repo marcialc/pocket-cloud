@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudRomMeta, ListRomsResponse } from "../../shared/api";
 import { CloudRomError, uploadCloudRom } from "./cloudApi";
 import { forgetRoms, putRom, type RomSummary } from "./localSaves";
-import { backUpLibrary, backUpRom, forgetBackUp, mergeLibrary, missingFromAccount, resetBackUpState } from "./romLibrary";
+import { backUpLibrary, backUpRom, forgetBackUp, forgetPlayed, loadPlayed, markPlayed, mergeLibrary, missingFromAccount, resetBackUpState } from "./romLibrary";
 
 vi.mock("./cloudApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./cloudApi")>()),
@@ -45,6 +45,40 @@ describe("mergeLibrary", () => {
   it("shows the names the player gave games, on this device or only in the account", () => {
     const merged = mergeLibrary([local("a", 10)], [cloud("b", 20)], { a: "Game A", b: "Game B" });
     expect(merged.map((e) => e.title)).toEqual(["Game B", "Game A"]);
+  });
+
+  it("knows an account-only game was played here, and orders it by that", () => {
+    const merged = mergeLibrary([local("a", 10)], [cloud("b", 5), cloud("c", 7)], {}, { b: 20 });
+    expect(merged.map((e) => [e.romHash, e.playedHere, e.lastPlayedAt])).toEqual([
+      ["b", true, 20],
+      ["a", true, 10],
+      ["c", false, 7],
+    ]);
+  });
+});
+
+describe("when games were played here", () => {
+  let stored: string | null;
+  beforeEach(() => {
+    stored = null;
+    vi.stubGlobal("localStorage", { getItem: () => stored, setItem: (_key: string, value: string) => (stored = value) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is kept until the game is forgotten", () => {
+    markPlayed("a", 1);
+    markPlayed("b", 2);
+    markPlayed("a", 3);
+    expect(loadPlayed()).toEqual({ a: 3, b: 2 });
+    forgetPlayed("a");
+    expect(loadPlayed()).toEqual({ b: 2 });
+  });
+
+  it("ignores damaged data", () => {
+    stored = "{nope";
+    expect(loadPlayed()).toEqual({});
+    stored = '{"a":"x","b":2}';
+    expect(loadPlayed()).toEqual({ b: 2 });
   });
 });
 

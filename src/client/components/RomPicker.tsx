@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import type { CloudSaveMeta } from "../../shared/api";
-import { enabledExtensions } from "../../shared/platforms";
+import { enabledExtensions, platformOfFileName } from "../../shared/platforms";
 import {
   MAX_GAME_NAME,
   MAX_GROUP_NAME,
@@ -72,6 +72,19 @@ const SHELF_FULL = "Your favorites and groups are full. Take some games out of t
 /** Which games the shelf shows: all, favorites, or one group (by id). */
 type View = "all" | "favorites" | (string & {});
 
+/** Consoles the shelf can be narrowed to, on top of the view. Game Boy and Game Boy Color count as one. */
+type ConsoleFilter = "gb" | "gba";
+const CONSOLE_FILTERS: { id: ConsoleFilter; label: string }[] = [
+  { id: "gb", label: "GB / GBC" },
+  { id: "gba", label: "GBA" },
+];
+
+/** Library entries don't keep their platform, so it comes from the file name. */
+function isForConsole(rom: LibraryEntry, filter: ConsoleFilter): boolean {
+  const platform = platformOfFileName(rom.fileName);
+  return filter === "gb" ? platform === "gb" || platform === "gbc" : platform === filter;
+}
+
 export function RomPicker({
   busy,
   error,
@@ -101,6 +114,7 @@ export function RomPicker({
   const [syncByRom, setSyncByRom] = useState<Record<string, GameSync>>({});
   const [query, setQuery] = useState("");
   const [view, setView] = useState<View>("all");
+  const [consoleFilter, setConsoleFilter] = useState<ConsoleFilter | null>(null);
   const [grouping, setGrouping] = useState<LibraryEntry | null>(null);
   const [groupName, setGroupName] = useState<{ group: ShelfGroup | null } | null>(null);
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<ShelfGroup | null>(null);
@@ -127,10 +141,11 @@ export function RomPicker({
     current === "all"
       ? ordered
       : ordered.filter((rom) => (activeGroup ? activeGroup.roms.includes(rom.romHash) : favorites.has(rom.romHash)));
+  const onConsole = consoleFilter ? inView.filter((rom) => isForConsole(rom, consoleFilter)) : inView;
   const search = query.trim().toLowerCase();
   const shown = search
-    ? inView.filter((rom) => rom.title.toLowerCase().includes(search) || rom.fileName.toLowerCase().includes(search))
-    : inView;
+    ? onConsole.filter((rom) => rom.title.toLowerCase().includes(search) || rom.fileName.toLowerCase().includes(search))
+    : onConsole;
 
   useEffect(() => {
     storageUsage().then(setStorage, () => setStorage(null));
@@ -418,6 +433,17 @@ export function RomPicker({
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
+            <div className="chips" role="group" aria-label="Console">
+              {CONSOLE_FILTERS.map(({ id, label }) => (
+                <Chip
+                  key={id}
+                  label={label}
+                  count={inView.filter((rom) => isForConsole(rom, id)).length}
+                  pressed={consoleFilter === id}
+                  onClick={() => setConsoleFilter(consoleFilter === id ? null : id)}
+                />
+              ))}
+            </div>
             <div className="chips" role="group" aria-label="Show">
               <Chip label="All" count={library.length} pressed={current === "all"} onClick={() => setView("all")} />
               <Chip
@@ -464,6 +490,8 @@ export function RomPicker({
           <p className="shelf-none dim" role="status">
             {search
               ? `No games match “${query.trim()}”.`
+              : consoleFilter && inView.length > 0
+                ? `No ${consoleFilter === "gba" ? "GBA" : "GB or GBC"} games here.`
               : current === "favorites"
                 ? "No favorites yet. Tap the star on a game to pin it to the top."
                 : "No games in this group yet. Use the folder button on a game to add it."}
@@ -493,7 +521,7 @@ export function RomPicker({
                     data-pad-target
                     disabled={!!busy}
                     onClick={() => onPlayStored(rom.romHash)}
-                    aria-label={`Play ${rom.title}, ${rom.onDevice ? `played ${formatWhen(rom.lastPlayedAt)}` : "not played on this device"}${sync ? `, ${sync.label.toLowerCase()}` : ""}`}
+                    aria-label={`Play ${rom.title}, ${rom.playedHere ? `played ${formatWhen(rom.lastPlayedAt)}` : "not played on this device"}${sync ? `, ${sync.label.toLowerCase()}` : ""}`}
                   >
                     <span className="cart-grip small">
                       <Ridges />
@@ -509,7 +537,7 @@ export function RomPicker({
                       <span className="game-file">{rom.onDevice ? rom.fileName : "In your account · downloads on play"}</span>
                       <span className="game-when">
                         <Icon name="clock" size={14} />{" "}
-                        {rom.onDevice ? `Played ${formatWhen(rom.lastPlayedAt)}` : "Not played on this device"}
+                        {rom.playedHere ? `Played ${formatWhen(rom.lastPlayedAt)}` : "Not played on this device"}
                       </span>
                     </span>
                   </button>
@@ -537,17 +565,15 @@ export function RomPicker({
                           <Icon name="clock" size={16} />
                         </button>
                       )}
-                      {rom.onDevice && (
-                        <button
-                          type="button"
-                          className="ibtn small tip"
-                          data-tip="Edit name and cover"
-                          aria-label={`Edit name and cover of ${rom.title}`}
-                          onClick={() => setEditing(rom)}
-                        >
-                          <Icon name="pencil" size={16} />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="ibtn small tip"
+                        data-tip="Edit name and cover"
+                        aria-label={`Edit name and cover of ${rom.title}`}
+                        onClick={() => setEditing(rom)}
+                      >
+                        <Icon name="pencil" size={16} />
+                      </button>
                       <button
                         type="button"
                         className="ibtn small tip"

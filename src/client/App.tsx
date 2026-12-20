@@ -46,6 +46,9 @@ import {
   backUpLibrary,
   backUpRom,
   forgetBackUp,
+  forgetPlayed,
+  loadPlayed,
+  markPlayed,
   mergeLibrary,
   missingFromAccount,
   resetBackUpState,
@@ -183,10 +186,10 @@ export function App() {
   const shelf = useMemo(
     () =>
       library
-        ? mergeLibrary(library, cloudRoms, names)
+        ? mergeLibrary(library, cloudRoms, names, loadPlayed())
         : // Meanwhile the account's games can still be shown (not as empty, though: this device's aren't known).
           localBlocked && cloudRoms?.length
-          ? mergeLibrary([], cloudRoms, names)
+          ? mergeLibrary([], cloudRoms, names, loadPlayed())
           : null,
     [library, localBlocked, cloudRoms, names],
   );
@@ -390,6 +393,7 @@ export function App() {
       setStage({ name: "loading", label: "Reading cartridge…" });
       try {
         const rom = await inspectRom(data, fileName);
+        markPlayed(rom.romHash);
         if (prefs.rememberRom) {
           const existing = await getRom(rom.romHash);
           const now = Date.now();
@@ -404,8 +408,9 @@ export function App() {
             addedAt: existing?.addedAt ?? now,
             lastPlayedAt: now,
           }).catch((err) => console.warn("Could not store this ROM locally", err));
-          refreshLibrary();
         }
+        // Even when it isn't stored here: its card says when it was played.
+        refreshLibrary();
         // Only once the account's list is known, so a game it already has isn't sent again. A game the
         // player removed from the account goes back only if they picked the file again.
         const inAccount = cloud?.roms.some((r) => r.romHash === rom.romHash);
@@ -528,6 +533,7 @@ export function App() {
         !removedFromAccount && !!accountRef.current && (cloudRoms === null || cloudRoms.some((r) => r.romHash === romHash));
       // Gone from the library altogether: unfavorite it and take it out of its groups.
       if (!stillInAccount) {
+        forgetPlayed(romHash);
         const { shelf } = loadPreferences();
         const next = forgetGame(shelf, romHash);
         if (next !== shelf) updatePrefs({ shelf: next });
